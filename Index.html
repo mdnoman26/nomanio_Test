@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 – I/O System | noman IO</title>
+  <style>
+    :root {
+      --bg-midnight: #050a14;
+      --bg-navy-deep: #09152b;
+      --accent-electric: #38bdf8;
+      --accent-electric-deep: #1d4ed8;
+      --accent-gold: #d8b467;
+      --accent-gold-bright: #f2d99f;
+      --text-primary: #f8fafc;
+      --text-muted: rgba(226, 232, 240, 0.7);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-midnight);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      overflow-x: hidden;
+    }
+
+    .io-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 15% 50%, rgba(29, 78, 216, 0.16), transparent 42%),
+        radial-gradient(circle at 85% 50%, rgba(216, 180, 103, 0.11), transparent 44%),
+        linear-gradient(155deg, var(--bg-midnight) 0%, var(--bg-navy-deep) 55%, #040811 100%);
+    }
+
+    .io-bg canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .io-bg::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at center, transparent 48%, rgba(3, 6, 13, 0.65) 100%);
+    }
+
+    .hero-demo {
+      position: relative;
+      z-index: 1;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: clamp(2rem, 6vw, 6rem);
+      max-width: 1120px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.75rem;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: var(--accent-gold);
+      margin-bottom: 1.25rem;
+    }
+
+    .eyebrow::before {
+      content: "";
+      width: 28px;
+      height: 1px;
+      background: linear-gradient(90deg, var(--accent-gold), transparent);
+    }
+
+    h1 {
+      font-weight: 400;
+      font-size: clamp(2.25rem, 5vw, 4.25rem);
+      line-height: 1.08;
+      letter-spacing: -0.02em;
+      max-width: 16ch;
+      margin-bottom: 1.25rem;
+    }
+
+    h1 span {
+      background: linear-gradient(120deg, #ffffff 10%, var(--accent-electric) 58%, var(--accent-gold-bright) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    p {
+      max-width: 50ch;
+      font-size: clamp(0.95rem, 1.3vw, 1.1rem);
+      line-height: 1.7;
+      color: var(--text-muted);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .io-bg canvas {
+        opacity: 0.6;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="io-bg" aria-hidden="true">
+    <canvas id="nomanIoCanvas"></canvas>
+  </div>
+
+  <main class="hero-demo">
+    <div class="eyebrow">02 – Input / Output Architecture · noman IO</div>
+    <h1>Every signal <span>refined into clarity</span></h1>
+    <p>
+      Move your cursor to inject live input impulses across intake buses, synchronize
+      through the central processing ring, and emit calibrated output streams.
+    </p>
+  </main>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById("nomanIoCanvas");
+      const ctx = canvas.getContext("2d", { alpha: true });
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      const COLORS = {
+        electric: [56, 189, 248],      // #38bdf8
+        electricDeep: [37, 99, 235],   // #2563eb
+        gold: [216, 180, 103],         // #d8b467
+        goldBright: [242, 217, 159]    // #f2d99f
+      };
+
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let time = 0;
+
+      const pointer = {
+        x: window.innerWidth * 0.25,
+        y: window.innerHeight * 0.5,
+        targetX: window.innerWidth * 0.25,
+        targetY: window.innerHeight * 0.5,
+        active: false,
+        energy: 0.35
+      };
+
+      let lanes = [];
+      let packets = [];
+      let ripples = [];
+
+      function rgba([r, g, b], a) {
+        return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, a)).toFixed(3)})`;
+      }
+
+      function getCore() {
+        return {
+          x: width * 0.52,
+          y: height * 0.5,
+          radius: Math.max(34, Math.min(68, Math.min(width, height) * 0.075))
+        };
+      }
+
+      function buildLanes() {
+        const laneCount = Math.max(8, Math.min(16, Math.round(height / 68)));
+        const core = getCore();
+        const marginX = Math.max(36, width * 0.05);
+        const topPad = Math.max(64, height * 0.12);
+        const usableH = Math.max(160, height - topPad * 2);
+
+        lanes = Array.from({ length: laneCount }, (_, i) => {
+          const ratio = laneCount === 1 ? 0.5 : i / (laneCount - 1);
+          const yIn = topPad + ratio * usableH;
+          // Output lanes gently fan or align on the right side
+          const yOut = topPad + (0.15 + ratio * 0.7) * usableH;
+          const isGold = i % 4 === 2; // Champagne gold priority I/O channels
+
+          // Control points creating a smooth S-curve routed near the processing core
+          const p0 = { x: marginX, y: yIn };
+          const p1 = { x: width * 0.28, y: yIn + (core.y - yIn) * 0.22 };
+          const p2 = { x: core.x, y: yIn + (core.y - yIn) * 0.55 };
+          const p3 = { x: width * 0.74, y: yOut + (core.y - yOut) * 0.18 };
+          const p4 = { x: width - marginX, y: yOut };
+
+          return {
+            index: i,
+            isGold,
+            points: [p0, p1, p2, p3, p4],
+            excitation: 0,
+            phase: i * 0.65
+          };
+        });
+
+        const packetsPerLane = 2;
+        packets = [];
+        lanes.forEach((lane, lIdx) => {
+          for (let p = 0; p < packetsPerLane; p++) {
+            packets.push({
+              laneIndex: lIdx,
+              t: (p / packetsPerLane + lIdx * 0.17) % 1,
+              baseSpeed: 0.11 + (lIdx % 3) * 0.025,
+              size: lane.isGold ? 2.6 : 2.1
+            });
+          }
+        });
+      }
+
+      // Cubic Bezier helper for two segments (Input -> Core, Core -> Output)
+      function evalLanePoint(lane, t) {
+        const [p0, p1, p2, p3, p4] = lane.points;
+        // Core anchor sits around t = 0.5
+        const core = getCore();
+        const mid = { x: core.x, y: core.y + Math.sin(time * 1.4 + lane.phase) * 8 };
+
+        if (t <= 0.5) {
+          const u = t * 2;
+          const inv = 1 - u;
+          // Quadratic-style smooth curve from p0 -> p1 -> mid
+          return {
+            x: inv * inv * p0.x + 2 * inv * u * p1.x + u * u * mid.x,
+            y: inv * inv * p0.y + 2 * inv * u * p1.y + u * u * mid.y
+          };
+        } else {
+          const u = (t - 0.5) * 2;
+          const inv = 1 - u;
+          // Smooth curve from mid -> p3 -> p4
+          return {
+            x: inv * inv * mid.x + 2 * inv * u * p3.x + u * u * p4.x,
+            y: inv * inv * mid.y + 2 * inv * u * p3.y + u * u * p4.y
+          };
+        }
+      }
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth;
+        height = window.innerHeight;
+
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        if (!pointer.active) {
+          pointer.targetX = width * 0.25;
+          pointer.targetY = height * 0.5;
+          pointer.x = pointer.targetX;
+          pointer.y = pointer.targetY;
+        }
+
+        buildLanes();
+      }
+
+      function updatePointer(dt) {
+        if (!pointer.active) {
+          pointer.targetX = width * 0.26 + Math.cos(time * 0.45) * (width * 0.12);
+          pointer.targetY = height * 0.5 + Math.sin(time * 0.65) * (height * 0.22);
+        }
+
+        const k = 1 - Math.exp(-7 * dt);
+        pointer.x += (pointer.targetX - pointer.x) * k;
+        pointer.y += (pointer.targetY - pointer.y) * k;
+
+        const targetEnergy = pointer.active ? 1 : 0.35;
+        pointer.energy += (targetEnergy - pointer.energy) * (1 - Math.exp(-3 * dt));
+      }
+
+      function draw(dt) {
+        if (!reducedMotion) {
+          time += dt;
+        }
+        updatePointer(dt);
+        ctx.clearRect(0, 0, width, height);
+
+        const core = getCore();
+        const hoverRadius = Math.max(110, Math.min(width, height) * 0.19);
+
+        // 1. Draw I/O signal lanes and intake/output ports
+        for (let i = 0; i < lanes.length; i++) {
+          const lane = lanes[i];
+          const pStart = lane.points[0];
+          const pEnd = lane.points[4];
+
+          // Measure how close pointer is to the input side or lane path
+          const distInput = Math.hypot(pointer.x - pStart.x, pointer.y - pStart.y);
+          const distMid = Math.hypot(pointer.x - width * 0.32, pointer.y - pStart.y);
+          const minDist = Math.min(distInput, distMid);
+          const targetExcite = minDist < hoverRadius ? (1 - minDist / hoverRadius) * pointer.energy : 0;
+          lane.excitation += (targetExcite - lane.excitation) * (1 - Math.exp(-8 * dt));
+
+          const baseCol = lane.isGold ? COLORS.gold : COLORS.electric;
+          const brightCol = lane.isGold ? COLORS.goldBright : COLORS.electric;
+
+          ctx.beginPath();
+          const steps = 28;
+          for (let s = 0; s <= steps; s++) {
+            const pt = evalLanePoint(lane, s / steps);
+            if (s === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          }
+
+          ctx.strokeStyle = rgba(
+            lane.excitation > 0.25 ? brightCol : baseCol,
+            (lane.isGold ? 0.16 : 0.11) + lane.excitation * 0.32
+          );
+          ctx.lineWidth = lane.isGold ? 1.15 + lane.excitation * 0.9 : 0.85 + lane.excitation * 0.8;
+          ctx.stroke();
+
+          // Input port marker (left)
+          ctx.fillStyle = rgba(baseCol, 0.45 + lane.excitation * 0.45);
+          ctx.beginPath();
+          ctx.arc(pStart.x, pStart.y, 2.2 + lane.excitation * 1.4, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Output port marker (right)
+          ctx.fillStyle = rgba(lane.isGold ? COLORS.goldBright : COLORS.electric, 0.4 + lane.excitation * 0.4);
+          ctx.beginPath();
+          ctx.arc(pEnd.x, pEnd.y, 1.9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 2. Draw traveling data packets (Input -> Core -> Output)
+        for (let i = 0; i < packets.length; i++) {
+          const pkt = packets[i];
+          const lane = lanes[pkt.laneIndex];
+          const speedBoost = 1 + lane.excitation * 1.35;
+
+          if (!reducedMotion) {
+            pkt.t += pkt.baseSpeed * speedBoost * dt;
+            if (pkt.t > 1) pkt.t -= 1;
+          }
+
+          const pos = evalLanePoint(lane, pkt.t);
+          const trailPos = evalLanePoint(lane, Math.max(0, pkt.t - 0.055));
+          const isPostCore = pkt.t > 0.5;
+
+          // Input packets lean electric blue; output/priority packets gain champagne gold
+          const pktColor =
+            lane.isGold || (isPostCore && pkt.laneIndex % 2 === 0)
+              ? COLORS.goldBright
+              : COLORS.electric;
+
+          const alpha = 0.45 + lane.excitation * 0.45;
+
+          // Subtle tail
+          ctx.strokeStyle = rgba(pktColor, alpha * 0.45);
+          ctx.lineWidth = pkt.size * 0.85;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(trailPos.x, trailPos.y);
+          ctx.lineTo(pos.x, pos.y);
+          ctx.stroke();
+
+          // Packet node
+          ctx.fillStyle = rgba(pktColor, alpha);
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, pkt.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 3. Draw central noman IO processing core
+        const pulse = 0.5 + 0.5 * Math.sin(time * 2.1);
+
+        // Ambient radial glow
+        const outerGlow = ctx.createRadialGradient(
+          core.x,
+          core.y,
+          core.radius * 0.2,
+          core.x,
+          core.y,
+          core.radius * 2.5
+        );
+        outerGlow.addColorStop(0, rgba(COLORS.electric, 0.16 + pulse * 0.06));
+        outerGlow.addColorStop(0.55, rgba(COLORS.gold, 0.07));
+        outerGlow.addColorStop(1, rgba(COLORS.electric, 0));
+        ctx.fillStyle = outerGlow;
+        ctx.beginPath();
+        ctx.arc(core.x, core.y, core.radius * 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Outer dashed / segmented architectural ring
+        ctx.save();
+        ctx.translate(core.x, core.y);
+        ctx.rotate(time * 0.22);
+        ctx.strokeStyle = rgba(COLORS.electric, 0.36);
+        ctx.lineWidth = 1;
+        ctx.setLineDash([10, 8]);
+        ctx.beginPath();
+        ctx.arc(0, 0, core.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // Inner champagne gold precision ring
+        ctx.strokeStyle = rgba(COLORS.goldBright, 0.42 + pulse * 0.18);
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(core.x, core.y, core.radius * 0.68, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Core label ("IO")
+        ctx.fillStyle = rgba(COLORS.goldBright, 0.85);
+        ctx.font = `500 ${Math.max(11, Math.round(core.radius * 0.28))}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("I / O", core.x, core.y);
+
+        // 4. Click / tap impulse ripples
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          const r = ripples[i];
+          if (!reducedMotion) {
+            r.radius += 155 * dt;
+            r.alpha -= 0.9 * dt;
+          }
+          if (r.alpha <= 0) {
+            ripples.splice(i, 1);
+            continue;
+          }
+          ctx.strokeStyle = rgba(r.isGold ? COLORS.goldBright : COLORS.electric, r.alpha * 0.55);
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // 5. Subtle interactive input probe indicator
+        if (pointer.active) {
+          const probeGlow = ctx.createRadialGradient(
+            pointer.x,
+            pointer.y,
+            0,
+            pointer.x,
+            pointer.y,
+            44
+          );
+          probeGlow.addColorStop(0, rgba(COLORS.electric, 0.22));
+          probeGlow.addColorStop(1, rgba(COLORS.electric, 0));
+          ctx.fillStyle = probeGlow;
+          ctx.beginPath();
+          ctx.arc(pointer.x, pointer.y, 44, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        draw(dt);
+        requestAnimationFrame(loop);
+      }
+
+      window.addEventListener("resize", resize, { passive: true });
+
+      window.addEventListener(
+        "pointermove",
+        (e) => {
+          pointer.targetX = e.clientX;
+          pointer.targetY = e.clientY;
+          pointer.active = true;
+        },
+        { passive: true }
+      );
+
+      window.addEventListener(
+        "pointerleave",
+        () => {
+          pointer.active = false;
+        },
+        { passive: true }
+      );
+
+      window.addEventListener(
+        "pointerdown",
+        (e) => {
+          ripples.push({
+            x: e.clientX,
+            y: e.clientY,
+            radius: 6,
+            alpha: 0.75,
+            isGold: ripples.length % 3 === 0
+          });
+        },
+        { passive: true }
+      );
+
+      resize();
+      draw(0.016);
+      if (!reducedMotion) {
+        requestAnimationFrame(loop);
+      }
+    })();
+  </script>
+</body>
+</html>
